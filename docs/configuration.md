@@ -13,6 +13,7 @@ DJ_CONTROL_ROOM_BASE_SETTINGS = {
     "ALLOWED_GROUPS": [],
     "REQUIRE_SUPERUSER": False,
     "SCOPE_PERMISSIONS": {},
+    "ADMIN_SITE": "django.contrib.admin.site",
 }
 ```
 
@@ -152,7 +153,7 @@ See [Theme Adapters - Compatibility status](themes.md#compatibility-status) for 
 
 Panels built on this library use a two-level permission model: **panel-wide** defaults and optional **per-scope** overrides for individual views.
 
-All permission checks require the user to be **authenticated and staff** as a baseline. Anonymous users are redirected to the Django admin login page.
+All permission checks require the user to be **authenticated and staff** as a baseline. Anonymous users are redirected to the login page of the panel's admin site (see `ADMIN_SITE`).
 
 ### `ALLOWED_GROUPS`
 
@@ -225,6 +226,42 @@ For every request, permissions are resolved as follows:
 
 ---
 
+## Admin site settings
+
+### `ADMIN_SITE`
+
+**Type:** `str` (dotted import path) | **Default:** `"django.contrib.admin.site"`
+
+The `AdminSite` instance the panel registers its admin entry on and renders against. The default is Django's default admin site, so nothing changes unless you set this. Point it at a custom `AdminSite` to use panels in a project that has more than one admin site.
+
+```python
+# myproject/admin.py
+from django.contrib.admin import AdminSite
+
+custom_site = AdminSite(name="custom")
+```
+
+```python
+# settings.py
+DJ_CONTROL_ROOM_BASE_SETTINGS = {
+    "ADMIN_SITE": "myproject.admin.custom_site",
+}
+```
+
+The site is used for:
+
+- **The admin context** of panel pages: `site_header`, the sidebar and the rest of the chrome come from this site's `each_context()`.
+- **Admin links in the page chrome**: the breadcrumb and Django's own header links (change password, log out) point at this site. `panel_config.get_context(request)` sets `request.current_app` to the site's name so `admin:` URLs resolve against it.
+- **The login redirect** for anonymous users in `@panel_config.permission_required`.
+- **The panel's sidebar entry**, when the panel's `admin.py` passes `site=panel_config.get_admin_site()` to `@admin.register`.
+
+!!! note "The site must be importable when apps load"
+    Panels register their admin entries while Django loads apps, so the module that defines your site must be importable by then.
+
+A path that cannot be imported, or that does not point to an `AdminSite` instance, raises `ImproperlyConfigured` with a message naming the setting.
+
+---
+
 ## Full reference
 
 All supported keys with their types and defaults:
@@ -237,3 +274,4 @@ All supported keys with their types and defaults:
 | `ALLOWED_GROUPS` | `list[str]` | `[]` | Group names allowed panel-wide. Empty means any staff. |
 | `REQUIRE_SUPERUSER` | `bool` | `False` | Restrict panel to superusers only. |
 | `SCOPE_PERMISSIONS` | `dict` | `{}` | Per-scope overrides for `ALLOWED_GROUPS` and `REQUIRE_SUPERUSER`. |
+| `ADMIN_SITE` | `str` | `"django.contrib.admin.site"` | Dotted import path to the `AdminSite` the panel registers on and renders against. |

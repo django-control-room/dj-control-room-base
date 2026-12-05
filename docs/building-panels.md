@@ -107,7 +107,7 @@ panel_config = PanelConfig(
 
 `settings_key` is the Django settings variable that project owners use to configure your panel. The `defaults` dict is the fallback when the project hasn't set that variable.
 
-You do not need to declare `ALLOWED_GROUPS`, `REQUIRE_SUPERUSER`, or `SCOPE_PERMISSIONS` in `defaults` - those are provided automatically by the built-in defaults (`PANEL_BUILTIN_DEFAULTS`).
+You do not need to declare `ALLOWED_GROUPS`, `REQUIRE_SUPERUSER`, `SCOPE_PERMISSIONS`, or `ADMIN_SITE` in `defaults` - those are provided automatically by the built-in defaults (`PANEL_BUILTIN_DEFAULTS`).
 
 ---
 
@@ -189,13 +189,15 @@ from .conf import panel_config
 from .models import MyPanelPlaceholder
 
 
-@admin.register(MyPanelPlaceholder)
+@admin.register(MyPanelPlaceholder, site=panel_config.get_admin_site())
 class MyPanelAdmin(BasePanelAdmin):
     redirect_url_name = "dj_my_panel:index"
     panel_config = panel_config
 ```
 
 Attaching `panel_config` to `BasePanelAdmin` means the sidebar entry is only visible to users who have permission to access the panel. The same permission rules configured in `DJ_MY_PANEL_SETTINGS` apply to the admin entry automatically.
+
+Passing `site=panel_config.get_admin_site()` registers the entry on the admin site set by the panel's `ADMIN_SITE` setting. That is Django's default admin site unless the project configures another one, so your panel works in projects with a custom `AdminSite` without any extra code.
 
 ---
 
@@ -442,7 +444,11 @@ Returns the fully merged settings dict. Pass a key string to retrieve a single v
 
 ### `panel_config.get_context(request, **extra)`
 
-Returns a template context dict with the Django admin context, CSS injection variables, and any extra kwargs. Use this in every view.
+Returns a template context dict with the admin context of the panel's `ADMIN_SITE`, CSS injection variables, and any extra kwargs. It also sets `request.current_app` to that site's name so `admin:` URLs in admin templates resolve against it. Use this in every view.
+
+### `panel_config.get_admin_site()`
+
+Returns the `AdminSite` instance resolved from the `ADMIN_SITE` setting (a dotted import path, default `"django.contrib.admin.site"`). Use it when registering admin classes: `@admin.register(MyPanelPlaceholder, site=panel_config.get_admin_site())`. Raises `ImproperlyConfigured` if the setting cannot be imported or does not point to an `AdminSite` instance.
 
 ### `panel_config.get_css_context()`
 
@@ -458,7 +464,7 @@ Returns `True` if `user` may access the panel or a specific scope. Operates on a
 
 ### `@panel_config.permission_required(scope=None)`
 
-View decorator. Redirects unauthenticated users to the admin login page, raises 403 for authenticated users who fail the permission check.
+View decorator. Redirects unauthenticated users to the login page of the panel's admin site, raises 403 for authenticated users who fail the permission check.
 
 ### `panel_config.apply_override_settings(settings)`
 

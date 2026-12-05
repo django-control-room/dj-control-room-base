@@ -6,7 +6,9 @@ from .conf import panel_config
 from .models import {{ camel_case_app_name }}Placeholder
 
 
-@admin.register({{ camel_case_app_name }}Placeholder)
+@admin.register(
+    {{ camel_case_app_name }}Placeholder, site=panel_config.get_admin_site()
+)
 class {{ camel_case_app_name }}PlaceholderAdmin(BasePanelAdmin):
     redirect_url_name = "{{ app_name }}:index"
     panel_config = panel_config
