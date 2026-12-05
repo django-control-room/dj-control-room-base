@@ -4,17 +4,20 @@ from typing import Optional
 from django.conf import settings as django_settings
 from django.contrib import admin
 from django.contrib.auth.views import redirect_to_login
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.http import HttpRequest
 from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.html import format_html, mark_safe
+from django.utils.module_loading import import_string
 
 from dj_control_room_base.core.panel_tool import PanelTool
 
 
 # Default keys merged before panel ``defaults`` (see ``get_settings``). Panels omit
-# these in ``conf.py`` and still get consistent behaviour across CSS and permission.
+# these in ``conf.py`` and still get consistent behaviour across CSS, permission and
+# admin site handling. ``ADMIN_SITE`` is a dotted import path to the ``AdminSite``
+# instance a panel registers on and renders against (see ``get_admin_site``).
 PANEL_BUILTIN_DEFAULTS: dict[str, object] = {
     "LOAD_DEFAULT_CSS": True,
     "EXTRA_CSS": [],
@@ -22,6 +25,7 @@ PANEL_BUILTIN_DEFAULTS: dict[str, object] = {
     "ALLOWED_GROUPS": [],
     "REQUIRE_SUPERUSER": False,
     "SCOPE_PERMISSIONS": {},
+    "ADMIN_SITE": "django.contrib.admin.site",
 }
 
 # INSTALLED_APPS label -> static path under dj_control_room_base.
@@ -173,6 +177,39 @@ class PanelConfig:
             return combined_settings.get(key)
         return combined_settings
 
+    def get_admin_site(self) -> admin.AdminSite:
+        """Return the ``AdminSite`` this panel registers on and renders against.
+
+        Resolved from the ``ADMIN_SITE`` setting: a dotted import path to an
+        ``AdminSite`` instance. It defaults to Django's default admin site
+        (``"django.contrib.admin.site"``). The path is imported on every call
+        rather than cached, so this can be used at ``ready()`` time (the site must
+        be importable by then) and picks up changed settings in tests.
+
+        Raises ``ImproperlyConfigured`` if the setting is not a string, cannot be
+        imported, or does not point to an ``AdminSite`` instance.
+        """
+        path = self.get_settings("ADMIN_SITE") or PANEL_BUILTIN_DEFAULTS["ADMIN_SITE"]
+        if not isinstance(path, str):
+            raise ImproperlyConfigured(
+                f"{self.settings_key}['ADMIN_SITE'] must be a dotted import path to an "
+                "AdminSite instance (for example 'myproject.admin.custom_site'), "
+                f"got {type(path).__name__}."
+            )
+        try:
+            site = import_string(path)
+        except ImportError as exc:
+            raise ImproperlyConfigured(
+                f"{self.settings_key}['ADMIN_SITE'] is set to {path!r}, which could "
+                f"not be imported: {exc}"
+            ) from exc
+        if not isinstance(site, admin.AdminSite):
+            raise ImproperlyConfigured(
+                f"{self.settings_key}['ADMIN_SITE'] is set to {path!r}, which resolved "
+                f"to {type(site).__name__!r} rather than an AdminSite instance."
+            )
+        return site
+
     def _resolve_permission_settings(self, scope: Optional[str] = None) -> dict:
         merged = self.get_settings()
         scope_map_raw = merged["SCOPE_PERMISSIONS"]
@@ -215,7 +252,7 @@ class PanelConfig:
         return self._check_permission(request.user, scope)
 
     def permission_required(self, scope: Optional[str] = None):
-        """Decorator: redirect anonymous users to admin login; 403 otherwise if unauthorised."""
+        """Decorator: redirect anonymous users to admin site login; 403 otherwise if unauthorised."""
 
         def decorator(view_func):
             @functools.wraps(view_func)
@@ -223,7 +260,9 @@ class PanelConfig:
                 if not request.user.is_authenticated:
                     return redirect_to_login(
                         request.get_full_path(),
-                        login_url=reverse("admin:login"),
+                        login_url=reverse(
+                            "admin:login", current_app=self.get_admin_site().name
+                        ),
                     )
                 if not self.has_permission(request, scope):
                     raise PermissionDenied
@@ -266,10 +305,16 @@ class PanelConfig:
         """
         Build a full template context for a panel view.
 
-        Includes the Django admin context, CSS injection, and any extra
-        key/value pairs passed as keyword arguments (e.g. title="My Panel").
+        Includes the admin context of the panel's ``ADMIN_SITE``, CSS injection, and
+        any extra key/value pairs passed as keyword arguments (e.g. title="My Panel").
         """
-        context = admin.site.each_context(request)
+        admin_site = self.get_admin_site()
+        # Django's admin templates (the header links in admin/base.html, and the
+        # breadcrumb in panel_base.html) reverse "admin:" URLs through
+        # request.current_app. Point it at this panel's site, as Django's own admin
+        # views do, so those links resolve against the right site.
+        request.current_app = admin_site.name
+        context = admin_site.each_context(request)
         context.update(self.get_css_context())
         context.update(extra)
         return context
