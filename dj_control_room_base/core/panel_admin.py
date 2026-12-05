@@ -26,13 +26,17 @@ class BasePanelAdmin(admin.ModelAdmin):
             instance so that the sidebar entry respects the panel's configured
             permission rules.
 
+    Register it with ``site=panel_config.get_admin_site()`` so the entry follows
+    the panel's ``ADMIN_SITE`` setting (Django's default admin site unless the
+    project configures another one).
+
     Example::
 
         from dj_control_room_base.core import BasePanelAdmin
         from .conf import panel_config
         from .models import MyPanelPlaceholder
 
-        @admin.register(MyPanelPlaceholder)
+        @admin.register(MyPanelPlaceholder, site=panel_config.get_admin_site())
         class MyPanelAdmin(BasePanelAdmin):
             redirect_url_name = "my_panel:index"
             panel_config = panel_config

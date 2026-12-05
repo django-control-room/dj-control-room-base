@@ -55,6 +55,10 @@ class TestDcrStartpanel(BasePanelTestCase):
                 f"expected generated file {relative}",
             )
 
+        # The scaffolded admin must follow the panel's ADMIN_SITE setting.
+        with open(os.path.join(APP_NAME, "admin.py")) as admin_module:
+            self.assertIn("site=panel_config.get_admin_site()", admin_module.read())
+
         with override_settings(INSTALLED_APPS=[*settings.INSTALLED_APPS, APP_NAME]):
             urlconf = types.ModuleType(URLCONF_NAME)
             urlconf.urlpatterns = [
